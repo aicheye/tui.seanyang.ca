@@ -1,7 +1,6 @@
 //! Owned data models, deserialized from the website's JSON.
 //!
-//! The website serves a strict superset of what the TUI needs (e.g. job
-//! `logo`s) — serde simply ignores the extra fields, so the TUI only
+//! serde ignores fields that are not declared here, so the TUI only
 //! declares what it renders.
 
 use serde::Deserialize;
@@ -16,6 +15,42 @@ pub struct Job {
     pub technologies: Vec<String>,
     pub dates: Vec<String>,
     pub current: bool,
+    #[serde(default)]
+    pub logo: Option<String>,
+    #[serde(default)]
+    pub details: Option<Blurb>,
+    #[serde(default)]
+    pub media: Option<String>,
+    #[serde(default)]
+    pub pages: Vec<Page>,
+}
+
+/// Text stored either whole or one sentence per line.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Blurb {
+    Text(String),
+    Lines(Vec<String>),
+}
+
+impl Blurb {
+    pub fn join(&self) -> String {
+        match self {
+            Self::Text(t) => t.clone(),
+            Self::Lines(l) => l.join(" "),
+        }
+    }
+}
+
+/// One page of an entry's dialog.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Page {
+    #[serde(default)]
+    pub media: Option<String>,
+    #[serde(default)]
+    pub caption: Option<String>,
+    #[serde(default)]
+    pub text: Option<Blurb>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -25,6 +60,12 @@ pub struct Project {
     pub technologies: Vec<String>,
     #[serde(default)]
     pub github: Option<String>,
+    #[serde(default)]
+    pub details: Option<Blurb>,
+    #[serde(default)]
+    pub media: Option<String>,
+    #[serde(default)]
+    pub pages: Vec<Page>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -37,7 +78,6 @@ pub struct Quote {
 pub struct Social {
     pub label: String,
     pub url: String,
-    pub handle: String,
 }
 
 /// Shape of `socials.json`: the primary email plus the social links.
@@ -52,7 +92,7 @@ pub struct SocialsDoc {
 /// tagline adjectives.
 #[derive(Clone, Debug, Deserialize)]
 pub struct AdjectivesDoc {
-    /// Current city, shown next to the email on the home screen, e.g. `Toronto, ON`.
+    /// Current city, shown beside the name, e.g. `Toronto, ON`.
     pub location: String,
     pub adjectives: Vec<String>,
 }
@@ -61,6 +101,7 @@ pub struct AdjectivesDoc {
 pub struct PrimaryEmail {
     /// Bare address shown in the TUI, e.g. `sean@seanyang.ca`.
     pub label: String,
+    pub url: String,
 }
 
 /// A complete, consistent set of site content.

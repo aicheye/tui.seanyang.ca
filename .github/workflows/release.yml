@@ -1,0 +1,101 @@
+# A tag v<version> builds the binaries and the Docker image, then makes a draft
+# release. Publishing the draft starts deploy.yml. A pull request that changes
+# the build runs everything except the upload and the release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [.github/workflows/release.yml, Dockerfile]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches Cargo.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version="v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::tag is $GITHUB_REF_NAME but Cargo.toml says $version"
+            exit 1
+          fi
+      - run: cargo build --release --locked
+      - run: zip -j "tui-seanyang-ca-${{ matrix.name }}.zip" target/release/tui-seanyang-ca
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tui-seanyang-ca-${{ matrix.name }}
+          path: tui-seanyang-ca-${{ matrix.name }}.zip
+          if-no-files-found: error
+
+  image:
+    name: Docker image
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          mkdir -p dist/out/amd64 dist/out/arm64
+          unzip tui-seanyang-ca-linux-x64.zip -d dist/out/amd64
+          unzip tui-seanyang-ca-linux-arm64.zip -d dist/out/arm64
+          echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.ref_type == 'tag'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          # Use the binaries built above in place of the Dockerfile's build stage.
+          build-contexts: build=dist
+          push: ${{ github.ref_type == 'tag' }}
+          tags: ghcr.io/aicheye/tui.seanyang.ca:${{ github.ref_type == 'tag' && env.VERSION || 'test' }}
+
+  release:
+    name: Draft release
+    needs: [build, image]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: |
+          sha256sum ./*.zip | sed 's# \./# #' > sha256sums.txt
+          # v5.1.0-beta.1 is a pre-release.
+          prerelease=false
+          case "$GITHUB_REF_NAME" in *-*) prerelease=true ;; esac
+          gh release create "$GITHUB_REF_NAME" ./*.zip sha256sums.txt \
+            --draft --verify-tag --generate-notes \
+            --title "$GITHUB_REF_NAME" --prerelease="$prerelease"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
