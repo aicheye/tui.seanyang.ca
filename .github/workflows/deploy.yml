@@ -36,7 +36,7 @@ jobs:
           password: ${{ github.token }}
       - name: Point latest at this release
         run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:${TAG#v}"
-      # The server runs one fixed command for this key: pull latest and restart.
+      # The server runs one fixed command for this key. It is in the README.
       - name: Update the server
         run: |
           install -m 700 -d ~/.ssh

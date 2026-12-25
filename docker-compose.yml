@@ -7,12 +7,10 @@ services:
       - "${PORT:-22}:2222"
     volumes:
       - ssh-host-key:/data
-    environment:
-      # Read from .env next to this file
-      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
-      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
-      SPOTIFY_REFRESH_TOKEN: ${SPOTIFY_REFRESH_TOKEN:-}
-      RUST_LOG: ${RUST_LOG:-info}
+    # Every variable in .env reaches the container
+    env_file:
+      - path: .env
+        required: false
     restart: unless-stopped
     init: true
     read_only: true
