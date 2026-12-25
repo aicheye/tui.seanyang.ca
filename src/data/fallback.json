@@ -1,5 +1,5 @@
 {
-  "location": "Toronto, ON",
+  "location": "Waterloo, ON",
   "adjectives": [
     "robotics engineer",
     "sustainable urbanist",
@@ -8,62 +8,290 @@
   ],
   "jobs": [
     {
-      "title": "Robotics Perception Intern",
-      "company": "moss",
-      "description": "autonomy, cv pipelines, and reliability for agbots",
-      "website": "https://moss.ag",
+      "title": "Member of Technical Staff Intern",
+      "company": "Medra",
+      "description": "incoming: robotics for autonomous biology labs",
+      "details": [
+        "Incoming for Winter 2027: building robots that run biology experiments from start to finish, so scientists spend less time pipetting."
+      ],
+      "website": "https://medra.ai",
+      "logo": "/assets/logos/medra.png",
       "location": "San Francisco, CA",
-      "technologies": ["ROS 2", "C++", "Rust", "Linux"],
-      "dates": ["2026.5", "present"],
-      "current": true
+      "technologies": [],
+      "dates": [
+        "2027.1",
+        "2027.4"
+      ],
+      "current": false
+    },
+    {
+      "title": "Research Assistant",
+      "company": "UWaterloo",
+      "description": "rover control, fiducial mapping, and drones",
+      "details": [
+        "Built the lab's first ROS 2/Gazebo simulator and a trajectory controller for its rovers, then ran it on a real DJI RoboMaster S1.",
+        "Deployed an adaptive estimator that maps fiducial markers from a moving rover to within 4cm of motion capture.",
+        "Repaired and brought up a PX4 quadrotor, then connected it to ROS 2 through a Raspberry Pi and held position within 6cm in simulation."
+      ],
+      "website": "https://uwaterloo.ca/cooperative-adaptive-mechatronic-systems-lab/",
+      "logo": "/assets/logos/uwaterloo.webp",
+      "location": "Waterloo, ON",
+      "technologies": [
+        "ROS 2",
+        "C++",
+        "Python"
+      ],
+      "dates": [
+        "2026.9",
+        "2026.12"
+      ],
+      "current": false,
+      "media": "/assets/demos/cams-tracking.webp",
+      "pages": [
+        {
+          "media": "/assets/demos/cams-tracking.webp",
+          "caption": "Rover Trajectory Tracking",
+          "text": [
+            "Built the lab's first ROS 2/Gazebo simulator for its rovers, with a live web UI and a safe-area cutoff.",
+            "Wrote a controller that tracks any smooth path within the rover's turning limits.",
+            "Ran the same controller on a real DJI RoboMaster S1 using motion capture."
+          ]
+        },
+        {
+          "media": "/assets/demos/cams-fiducial.webp",
+          "caption": "Fiducial Surveying",
+          "text": [
+            "Deployed an adaptive estimator that finds where a rover's camera and the room's ArUco markers are, while the rover drives.",
+            "Built the pipeline on a real rover: marker detection, camera calibration for five rovers, clock sync, and motion-capture ground truth.",
+            "Mapped both markers to within 4cm of motion capture online, and within 1cm in a batch fit of the same drive."
+          ]
+        },
+        {
+          "media": "/assets/demos/cams-quadrotor.mp4",
+          "caption": "Quadrotor Bring-up",
+          "text": [
+            "Repaired a PX4 quadrotor, replacing a damaged ESC, then calibrated and tuned it to a tethered hover.",
+            "Connected it to ROS 2 through an onboard Raspberry Pi and armed it from a laptop over the lab network.",
+            "Fed motion capture into PX4 to take off, hold position within 6cm, and land in simulation."
+          ]
+        }
+      ]
     },
     {
       "title": "Robotics SWE",
       "company": "WATonomous",
-      "description": "prediction pipelines for autonomous vehicles",
-      "website": "https://watonomous.ca/projects/eve",
+      "description": "humanoid rl and autonomous vehicle prediction",
+      "details": [
+        "Trained humanoid robots to play badminton, tracking the shuttle and committing to a swing in under a second.",
+        "Built prediction software for EVE, Waterloo's student-built autonomous car, cutting safety incidents by 3x."
+      ],
+      "website": "https://watonomous.ca",
+      "logo": "/assets/logos/watonomous.jpg",
+      "media": "/assets/demos/watonomous-humanoid.mp4",
+      "pages": [
+        {
+          "media": "/assets/demos/watonomous-humanoid.mp4",
+          "caption": "Badminton Receive Policy",
+          "text": [
+            "Built a badminton simulation with realistic shuttle flight, shuttle tracking, and the real robot arm's model.",
+            "Trained a teacher policy on perfect information, then distilled it into a student that only sees noisy perception.",
+            "Raised the hit rate from 76.6% to 98.8% of serves, returning 78% over the net."
+          ],
+          "printOrder": 2
+        },
+        {
+          "media": "/assets/demos/watonomous.mp4",
+          "caption": "EVE Prediction Pipelines",
+          "text": [
+            "Wrote concurrent C++/ROS 2 software for EVE, the autonomous car built by Waterloo's student design team.",
+            "Built fast models that predict what other road users will do, cutting safety incidents by 3x.",
+            "Connected those models to perception, planning, and control, and kept the Docker environments reproducible."
+          ],
+          "printOrder": 6
+        }
+      ],
       "location": "Waterloo, ON",
-      "technologies": ["C++", "ROS 2", "Docker", "Foxglove"],
-      "dates": ["2025.9", "2026.4"],
+      "technologies": [
+        "Python",
+        "PyTorch",
+        "mjlab",
+        "C++",
+        "ROS 2"
+      ],
+      "dates": [
+        "2025.9",
+        "2026.12"
+      ],
+      "current": false
+    },
+    {
+      "title": "Perception Engineering Intern",
+      "company": "moss",
+      "description": "autonomy, cv pipelines, and reliability for agbots",
+      "details": [
+        "Built a C++/ROS 2 autonomy stack for agricultural rovers end to end, from sensors to planning and control, on two robot platforms.",
+        "Kept the mean follow error under 20cm across 500m of autonomous testing by fusing RTK with odometry and syncing sensors to the microsecond.",
+        "Wrote a Rust generator that produces labelled synthetic point clouds at over 4M points per second to train computer vision models."
+      ],
+      "website": "https://moss.ag",
+      "logo": "/assets/logos/moss.webp",
+      "media": "/assets/demos/moss-autonomy.mp4",
+      "pages": [
+        {
+          "media": "/assets/demos/moss-autonomy.mp4",
+          "caption": "Autonomous Row Following",
+          "text": [
+            "Built a C++/ROS 2 autonomy stack for agricultural rovers end to end, from sensors to planning and control, on two robot platforms.",
+            "Kept the mean follow error under 20cm across 500m of autonomous testing by fusing RTK with odometry and syncing sensors to the microsecond."
+          ],
+          "printOrder": 3
+        },
+        {
+          "media": "/assets/demos/moss-synthetic.webp",
+          "caption": "Synthetic Pointcloud Pipeline",
+          "text": [
+            "Wrote a Rust generator for labelled training data, since only about 50K of 3M real orchard LiDAR scans had labels.",
+            "Built a Rust-Python bridge to grow procedural apple trees, planted them in orchard rows, and simulated LiDAR at over 4M points per second.",
+            "Labelled every point as tree, trunk, or background, with a streaming 3D viewer for each generated block."
+          ],
+          "printOrder": 4
+        },
+        {
+          "caption": "Reliability",
+          "text": [
+            "Wrote Ansible playbooks and flashing scripts that take NVIDIA Jetsons from factory-new to field-ready.",
+            "Helped build an OTA system that updates the whole fleet at once from a pinned release.",
+            "Built a hardware test harness that checks each kit's sensors, records a full mission, and handles sensor dropouts."
+          ]
+        }
+      ],
+      "location": "San Francisco, CA",
+      "technologies": [
+        "ROS 2",
+        "Rust",
+        "C++",
+        "Linux"
+      ],
+      "dates": [
+        "2026.5",
+        "2026.8"
+      ],
       "current": false
     }
   ],
   "projects": [
     {
+      "title": "Spidey & Armie",
+      "description": "3d twin that steers a real robot",
+      "details": [
+        "Built a live 3D model of a robot table with a team of four at Hack the North 2026, where clicking anywhere sends a real quadruped walking there.",
+        "Added a fallback where a robot arm lifts the robot over obstacles that block every path.",
+        "Built the tracking and navigation: a C++ camera tracker on a QNX Raspberry Pi, object detection, and path planning."
+      ],
+      "github": "https://github.com/aicheye/HTN26",
+      "media": "/assets/demos/spidey-armie.mp4",
+      "technologies": [
+        "C++",
+        "TypeScript",
+        "OpenCV"
+      ],
+      "printOrder": 1
+    },
+    {
       "title": "swarm_ws",
       "description": "robotic swarm maze exploration",
+      "details": [
+        "Coordinated four robots to explore procedurally generated mazes without a central coordinator, finishing 7.5x faster than one robot.",
+        "Split the shared map so each robot takes the area it can reach fastest, instead of all chasing the same unexplored corner.",
+        "Built four ROS 2 packages across seven Docker services, simulated in Gazebo and visualized live in Foxglove."
+      ],
       "github": "https://github.com/RRohan4/swarm_ws",
-      "technologies": ["Python", "ROS 2", "Docker"]
+      "media": "/assets/demos/swarm_ws.mp4",
+      "technologies": [
+        "Python",
+        "ROS 2",
+        "Docker"
+      ],
+      "printOrder": 7
     },
     {
       "title": "CRusTTY",
       "description": "tui c interpreter from scratch",
+      "details": [
+        "Wrote a C interpreter and debugger from scratch in Rust, with a terminal UI that shows the stack and heap as a program runs.",
+        "Added reverse stepping by saving a snapshot after every statement.",
+        "Open-sourced it to over 50 GitHub stars, with CI that tests, builds, and releases every change."
+      ],
       "github": "https://github.com/aicheye/crustty",
-      "technologies": ["Rust", "C"]
+      "media": "/assets/demos/crustty.mp4",
+      "technologies": [
+        "Rust",
+        "C"
+      ]
     },
     {
       "title": "Wunder RNN Challenge",
       "description": "top 5% market prediction model",
+      "details": [
+        "Built a Transformer model in PyTorch to predict the next step of noisy financial sequences for the Wunderlab ML Challenge.",
+        "Combined two kinds of positional encoding to capture long-range patterns better than either alone.",
+        "Placed in the top 5% of 3000+ entrants with a mean R² of 0.396 against an average of 0.309."
+      ],
       "github": "https://github.com/aicheye/wundernn",
-      "technologies": ["Python", "ML", "Jupyter"]
+      "media": "/assets/demos/wundernn.webp",
+      "technologies": [
+        "Python",
+        "ML",
+        "Jupyter"
+      ],
+      "printOrder": 8
     },
     {
       "title": "aicheye's Combat Tagging",
       "description": "minecraft mod w/ 1k+ downloads",
+      "details": [
+        "Built a Fabric server mod that stops players from logging out to escape a fight.",
+        "Blocked escape items for tagged players and penalized anyone who disconnects anyway.",
+        "Added a boss-bar timer, red nametags, and a config for every rule."
+      ],
       "github": "https://github.com/aicheye/combat-tag",
-      "technologies": ["Java", "Gradle"]
+      "media": "/assets/demos/combat-tag.webp",
+      "technologies": [
+        "Java",
+        "Gradle"
+      ]
     },
     {
       "title": "Bucket",
       "description": "intuitive student dashboard",
+      "details": [
+        "Built a dashboard for Waterloo students to track courses and grades, importing outlines and marks straight from D2L.",
+        "Stored all data in the browser, so there's no account to make and no database on a server.",
+        "Kept the server to parsing imported HTML and PDFs only."
+      ],
       "github": "https://github.com/aicheye/bucket",
-      "technologies": ["TypeScript", "React", "GraphQL"]
+      "media": "/assets/demos/bucket.webp",
+      "technologies": [
+        "TypeScript",
+        "React",
+        "GraphQL"
+      ]
     },
     {
       "title": "ezp2p Arcade",
       "description": "p2p serverless minigames",
+      "details": [
+        "Built multiplayer browser games that run without a game server.",
+        "Connected players directly over WebRTC through a lobby code, so there's no lobby database either.",
+        "Kept both players' games in sync by applying moves locally and sending them with sequence numbers."
+      ],
       "github": "https://github.com/aicheye/ezp2p",
-      "technologies": ["TypeScript", "Vite", "WebRTC"]
+      "media": "/assets/demos/ezp2p.webp",
+      "technologies": [
+        "TypeScript",
+        "Vite",
+        "WebRTC"
+      ]
     }
   ],
   "quotes": [
@@ -122,19 +350,64 @@
     {
       "text": "The wound is the place where the light enters you.",
       "author": "Rumi"
+    },
+    {
+      "text": "As you start to walk on the way, the way appears.",
+      "author": "Rumi"
+    },
+    {
+      "text": "And in this moment, I swear, we are infinite.",
+      "author": "Stephen Chbosky"
+    },
+    {
+      "text": "This is happening, I am here and I am looking at her. And she is so beautiful.",
+      "author": "Stephen Chbosky"
     }
   ],
   "primaryEmail": {
-    "label": "sean@seanyang.ca"
+    "label": "sean@seanyang.ca",
+    "url": "mailto:sean@seanyang.ca"
   },
   "socials": [
-    { "label": "GitHub", "url": "https://github.com/aicheye", "handle": "aicheye" },
-    { "label": "LinkedIn", "url": "https://linkedin.com/in/syang07", "handle": "syang07" },
-    { "label": "Twitter/X", "url": "https://x.com/aicheye", "handle": "aicheye" },
-    { "label": "Bluesky", "url": "https://bsky.app/profile/seanyang.ca", "handle": "seanyang.ca" },
-    { "label": "Instagram", "url": "https://instagram.com/seanyang_esports_gaming", "handle": "seanyang_esports_gaming" },
-    { "label": "Spotify", "url": "https://open.spotify.com/user/apexblu", "handle": "aicheye" },
-    { "label": "Letterboxd", "url": "https://letterboxd.com/aicheye", "handle": "aicheye" },
-    { "label": "Hardcover", "url": "https://hardcover.app/@aicheye", "handle": "aicheye" }
+    {
+      "label": "GitHub",
+      "url": "https://github.com/aicheye",
+      "handle": "aicheye"
+    },
+    {
+      "label": "LinkedIn",
+      "url": "https://linkedin.com/in/syang07",
+      "handle": "syang07"
+    },
+    {
+      "label": "Twitter/X",
+      "url": "https://x.com/aicheye",
+      "handle": "aicheye"
+    },
+    {
+      "label": "Bluesky",
+      "url": "https://bsky.app/profile/seanyang.ca",
+      "handle": "seanyang.ca"
+    },
+    {
+      "label": "Instagram",
+      "url": "https://instagram.com/seanyang_esports_gaming",
+      "handle": "seanyang_esports_gaming"
+    },
+    {
+      "label": "Spotify",
+      "url": "https://open.spotify.com/user/apexblu",
+      "handle": "sean"
+    },
+    {
+      "label": "Letterboxd",
+      "url": "https://letterboxd.com/aicheye",
+      "handle": "aicheye"
+    },
+    {
+      "label": "Hardcover",
+      "url": "https://hardcover.app/@aicheye",
+      "handle": "aicheye"
+    }
   ]
 }

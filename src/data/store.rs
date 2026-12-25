@@ -53,7 +53,7 @@ pub fn snapshot() -> Arc<SiteData> {
     store().data.read().expect("data lock poisoned").clone()
 }
 
-fn base_url() -> String {
+pub(super) fn base_url() -> String {
     std::env::var("SITE_DATA_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string())
 }
 
@@ -62,6 +62,42 @@ fn now_secs() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Shared HTTP client, so requests to one host reuse a connection.
+pub(super) fn client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(concat!(
+                env!("CARGO_PKG_NAME"),
+                "/",
+                env!("CARGO_PKG_VERSION")
+            ))
+            .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
+            .build()
+            .expect("HTTP client options are valid")
+    })
+}
+
+/// Download at most `max` bytes.
+pub(super) async fn fetch_bytes(url: &str, max: usize) -> anyhow::Result<Vec<u8>> {
+    read_body(client().get(url).send().await?, max).await
+}
+
+/// Read a successful response of at most `max` bytes.
+pub(super) async fn read_body(res: reqwest::Response, max: usize) -> anyhow::Result<Vec<u8>> {
+    let mut res = res.error_for_status()?;
+    let mut body = Vec::new();
+    while let Some(chunk) = res.chunk().await? {
+        anyhow::ensure!(
+            body.len() + chunk.len() <= max,
+            "{} is over {max} bytes",
+            res.url()
+        );
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 /// Perform the initial, awaited data pull at startup. On failure the bundled
@@ -119,22 +155,15 @@ pub fn refresh_if_stale() {
 /// Fetch and assemble a full [`SiteData`] from the individual JSON files,
 /// concurrently.
 async fn fetch_all(base: String) -> anyhow::Result<SiteData> {
-    let client = reqwest::Client::builder()
-        .user_agent(concat!(
-            env!("CARGO_PKG_NAME"),
-            "/",
-            env!("CARGO_PKG_VERSION")
-        ))
-        .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
-        .build()?;
+    let client = client();
     let base = base.trim_end_matches('/').to_string();
 
     let (adjectives, jobs, projects, quotes, socials) = tokio::try_join!(
-        fetch_json::<AdjectivesDoc>(&client, &base, "adjectives.json"),
-        fetch_json::<Vec<Job>>(&client, &base, "jobs.json"),
-        fetch_json::<Vec<Project>>(&client, &base, "projects.json"),
-        fetch_json::<Vec<Quote>>(&client, &base, "quotes.json"),
-        fetch_json::<SocialsDoc>(&client, &base, "socials.json"),
+        fetch_json::<AdjectivesDoc>(client, &base, "adjectives.json"),
+        fetch_json::<Vec<Job>>(client, &base, "jobs.json"),
+        fetch_json::<Vec<Project>>(client, &base, "projects.json"),
+        fetch_json::<Vec<Quote>>(client, &base, "quotes.json"),
+        fetch_json::<SocialsDoc>(client, &base, "socials.json"),
     )?;
 
     Ok(SiteData {

@@ -1,53 +1,43 @@
-//! Theme — inspired by seanyang.ca's solarized-warm palette.
-//!
-//! Palette:
-//!   PRIMARY (orange-red)  — accents, selected items      (#d16d3e, --accent)
-//!   GREEN   (olive green) — current indicators, progress (#77934d, --secondary)
-//!   MUTED   (warm gray)   — hints, secondary labels
-//!   HI      (warm cream)  — body text, active content
+//! Colors from the website's `globals.css`.
 
-use ratatui::style::{Color, Modifier, Style};
+pub use crate::term::canvas::Style;
 
-// ---------------------------------------------------------------------------
-// Palette
-// ---------------------------------------------------------------------------
+pub type Rgb = [u8; 3];
 
-/// Orange-red accent — headings, selected items. (#d16d3e)
-pub const PRIMARY: Color = Color::Rgb(0xD1, 0x6D, 0x3E);
+pub const TEXT: Rgb = [0x6b, 0x55, 0x45];
+pub const TEXT_H: Rgb = [0x3b, 0x20, 0x10];
+pub const BG: Rgb = [0xfd, 0xf6, 0xe3];
+pub const BORDER: Rgb = [0xd6, 0xcf, 0xb8];
+pub const ACCENT: Rgb = [0xd1, 0x6d, 0x3e];
+pub const SECONDARY: Rgb = [0x77, 0x93, 0x4d];
+pub const LINK: Rgb = [0x26, 0x8b, 0xd2];
+pub const BADGE: Rgb = [0xee, 0xe8, 0xd5];
+/// Color of a live Game of Life cell.
+pub const LIFE: Rgb = [0xea, 0xe3, 0xcd];
+/// Drawn over the page while a dialog is open.
+pub const OVERLAY: Rgb = [59, 32, 16];
+pub const OVERLAY_ALPHA: f32 = 0.45;
+/// Opacity of the page column over the background.
+pub const SURFACE_ALPHA: f32 = 0.8;
 
-/// Olive green — current indicators, progress bar fill. (#77934d)
-pub const GREEN: Color = Color::Rgb(0x77, 0x93, 0x4D);
-
-/// Warm muted — hints, metadata, secondary labels.
-pub const MUTED: Color = Color::Rgb(0xB0, 0xA8, 0x90);
-
-/// Warm cream — body text, values, active content.
-pub const HI: Color = Color::Rgb(0xE8, 0xDD, 0xD0);
-
-// ---------------------------------------------------------------------------
-// Style helpers
-// ---------------------------------------------------------------------------
-
-pub fn primary() -> Style {
-    Style::default().fg(PRIMARY)
+/// `a` with `b` drawn over it at opacity `t`.
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
 }
 
-pub fn primary_bold() -> Style {
-    Style::default().fg(PRIMARY).add_modifier(Modifier::BOLD)
+pub fn text() -> Style {
+    Style::new(TEXT)
 }
 
-pub fn green() -> Style {
-    Style::default().fg(GREEN)
+pub fn heading() -> Style {
+    Style::new(TEXT_H).bold()
 }
 
-pub fn green_bold() -> Style {
-    Style::default().fg(GREEN).add_modifier(Modifier::BOLD)
+pub fn border() -> Style {
+    Style::new(BORDER)
 }
 
-pub fn secondary() -> Style {
-    Style::default().fg(MUTED)
-}
-
-pub fn body() -> Style {
-    Style::default().fg(HI)
+/// Secondary text, at the opacity the site uses for it.
+pub fn dim(opacity: f32) -> Style {
+    Style::new(mix(BG, TEXT, opacity))
 }

@@ -1,6 +1,6 @@
 # tui.seanyang.ca
 
-A personal portfolio and introduction, served over SSH as an interactive TUI. Heavily inspired by <https://www.terminal.shop/>
+[seanyang.ca](https://seanyang.ca) over SSH: the same page, dialogs, now-playing card and Game of Life background, drawn in a terminal. Heavily inspired by <https://www.terminal.shop/>
 
 ```bash
 ssh seanyang.ca
@@ -8,6 +8,21 @@ ssh tui.seanyang.ca
 ```
 
 <img width="920" height="664" alt="image" src="https://github.com/user-attachments/assets/3315f01f-383a-4104-99ca-676e722884d7" />
+
+## Controls
+
+| Input | Action |
+|---|---|
+| Wheel, `↑` `↓`, `PgUp` `PgDn`, scrollbar | Scroll |
+| Click, or `Tab` then `Enter` | Open a job or project, or copy a link |
+| `Ctrl`+`Shift`+click | Open a link, in terminals that support hyperlinks |
+| Drag on the background | Paint Game of Life cells |
+| `c` `r` `[` `]` | Clear, regenerate, change density |
+| `←` `→` | Previous or next quote, or dialog page |
+| `1` to `4` | Jump to a section |
+| `Esc`, `q` | Close a dialog, quit |
+
+At 138 columns or wider, the now-playing card and Game of Life controls sit beside the page. On narrower screens the card moves into the header. Images use the Kitty graphics protocol (Ghostty, Kitty, WezTerm) and fall back to colored block characters elsewhere. Demo videos show as a still with a link.
 
 ## Deployment
 
@@ -85,7 +100,9 @@ All configuration is done via environment variables:
 |---|---|---|
 | `SSH_PORT` | `2222` | Port the SSH server binds to (on `0.0.0.0`) inside the container |
 | `SSH_HOST_KEY` | `host_key` | Path to the Ed25519 host key (generated on first run if missing). The Docker image sets this to `/data/host_key` |
-| `SITE_DATA_URL` | `https://cdn.jsdelivr.net/gh/aicheye/seanyang.me@main/public/data` | Base URL the content (jobs, projects, quotes, socials, adjectives) is fetched from. `seanyang.me` here is the GitHub repository name, not the domain |
+| `SITE_DATA_URL` | `https://cdn.jsdelivr.net/gh/aicheye/seanyang.ca@main/public/data` | Base URL the content (jobs, projects, quotes, socials, adjectives) is fetched from. Pictures come from `assets` next to it |
+| `SITE_URL` | `https://seanyang.ca` | Site whose API gives the current song and lyrics. Polled every 3 seconds while someone is connected. Vercel's firewall must let the server reach `/api/spotify`, or the card stays hidden |
+| `SITE_API_KEY` | unset | Secret sent to `SITE_URL` as the `x-tui-key` header, for a Vercel firewall rule that bypasses the bot challenge. With Docker, put `SITE_API_KEY=...` in a `.env` file next to `docker-compose.yml` |
 | `RUST_LOG` | `info` | Log level filter (`trace`, `debug`, `info`, `warn`, `error`) |
 
 ### Content

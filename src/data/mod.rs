@@ -9,9 +9,11 @@
 //! startup to perform the first (awaited) pull, and [`refresh_if_stale`] on
 //! every SSH connection to keep it fresh (rate-limited to one pull per minute).
 
+pub mod assets;
 mod fallback;
 mod model;
+pub mod music;
 mod store;
 
-pub use model::{Job, Project, SiteData, Social};
+pub use model::{Blurb, Job, Page, Project, SiteData};
 pub use store::{init, refresh_if_stale, snapshot};
