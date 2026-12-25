@@ -120,9 +120,22 @@ All configuration is done via environment variables:
 | `SSH_PORT` | `2222` | Port the SSH server binds to (on `0.0.0.0`) inside the container |
 | `SSH_HOST_KEY` | `host_key` | Path to the Ed25519 host key (generated on first run if missing). The Docker image sets this to `/data/host_key` |
 | `SITE_DATA_URL` | `https://cdn.jsdelivr.net/gh/aicheye/seanyang.ca@main/public/data` | Base URL the content (jobs, projects, quotes, socials, adjectives) is fetched from. Pictures come from `assets` next to it |
-| `SITE_URL` | `https://seanyang.ca` | Site whose API gives the current song and lyrics. Polled every 3 seconds while someone is connected. Vercel's firewall must let the server reach `/api/spotify`, or the card stays hidden |
-| `SITE_API_KEY` | unset | Secret sent to `SITE_URL` as the `x-tui-key` header, for a Vercel firewall rule that bypasses the bot challenge. With Docker, put `SITE_API_KEY=...` in a `.env` file next to `docker-compose.yml` |
+| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REFRESH_TOKEN` | unset | Used to ask Spotify for the current song every 3 seconds while someone is connected. The music card is hidden unless all three are set |
 | `RUST_LOG` | `info` | Log level filter (`trace`, `debug`, `info`, `warn`, `error`) |
+
+### Spotify
+
+With Docker, put the values in a `.env` file next to `docker-compose.yml`:
+
+```bash
+SPOTIFY_CLIENT_ID=...
+SPOTIFY_CLIENT_SECRET=...
+SPOTIFY_REFRESH_TOKEN=...
+```
+
+To get a refresh token, run `scripts/spotify-refresh-token.mjs` from the website repo.
+If Spotify answers `server_error`, the sign-in request needs PKCE.
+Lyrics come from [LRCLIB](https://lrclib.net), which needs no key.
 
 ### Content
 
