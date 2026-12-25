@@ -43,7 +43,9 @@ jobs:
           install -m 600 /dev/null ~/.ssh/id
           echo "$DEPLOY_KEY" > ~/.ssh/id
           echo "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -T -i ~/.ssh/id -p 2200 -o ConnectTimeout=20 azureuser@tui.seanyang.ca
+          ssh -T -i ~/.ssh/id -p "$DEPLOY_PORT" -o ConnectTimeout=20 "$DEPLOY_TARGET"
         env:
+          DEPLOY_TARGET: ${{ secrets.DEPLOY_TARGET }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}

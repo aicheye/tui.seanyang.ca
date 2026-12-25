@@ -100,23 +100,14 @@ ssh -p 2200 tui.seanyang.ca
 
 To roll back, run the Deploy workflow with an older tag. A tag like `v5.1.0-beta.1` makes a pre-release, which is not deployed.
 
-### Deploy Key Setup
+The Deploy workflow reads these secrets from the `production` environment:
 
-Done once, from a machine that can log in to the server. The key can only run the update command.
-
-```bash
-REPO=aicheye/tui.seanyang.ca
-RUN='cd /opt/tui.seanyang.ca && sudo docker compose pull && sudo docker compose up --detach --wait'
-ssh-keygen -q -t ed25519 -N '' -C tui-deploy -f tui-deploy
-echo "restrict,command=\"$RUN\" $(cat tui-deploy.pub)" |
-  ssh -p 2200 azureuser@tui.seanyang.ca 'cat >> ~/.ssh/authorized_keys'
-gh api --silent -X PUT "repos/$REPO/environments/production"
-gh secret set DEPLOY_KEY --repo "$REPO" --env production < tui-deploy
-ssh-keyscan -p 2200 tui.seanyang.ca | gh secret set DEPLOY_KNOWN_HOSTS --repo "$REPO" --env production
-rm tui-deploy tui-deploy.pub
-```
-
-After the first tag, make the `tui.seanyang.ca` package public in its GitHub settings so the server can pull it.
+| Secret | Value |
+|---|---|
+| `DEPLOY_TARGET` | `user@host` |
+| `DEPLOY_PORT` | SSH port |
+| `DEPLOY_KEY` | Private key that can only run the update command |
+| `DEPLOY_KNOWN_HOSTS` | The server's `ssh-keyscan` output |
 
 ---
 
