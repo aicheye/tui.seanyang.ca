@@ -109,6 +109,12 @@ The Deploy workflow reads these secrets from the `production` environment:
 | `DEPLOY_KEY` | Private key that can only run the update command |
 | `DEPLOY_KNOWN_HOSTS` | The server's `ssh-keyscan` output |
 
+The key's line in the server's `~/.ssh/authorized_keys` starts with this. The `git pull` keeps `docker-compose.yml` up to date:
+
+```text
+restrict,command="cd /opt/tui.seanyang.ca && sudo git pull --ff-only && sudo docker compose pull && sudo docker compose up --detach --wait"
+```
+
 ---
 
 ## Configuration
