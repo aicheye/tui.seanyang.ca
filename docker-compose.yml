@@ -1,23 +1,30 @@
 services:
   ssh:
-    build:
-      context: .
+    image: ghcr.io/aicheye/tui.seanyang.ca:latest
+    # Used by `docker compose up --build`
+    build: .
     ports:
-      - "22:2222"
+      - "${PORT:-22}:2222"
     volumes:
       - ssh-host-key:/data
     environment:
-      - RUST_LOG=info
-      - SSH_HOST_KEY=/data/host_key
       # Read from .env next to this file
-      - SITE_API_KEY=${SITE_API_KEY:-}
+      SITE_API_KEY: ${SITE_API_KEY:-}
+      RUST_LOG: ${RUST_LOG:-info}
     restart: unless-stopped
-    cap_add:
-      - IPC_LOCK
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     ulimits:
-      memlock:
-        soft: -1
-        hard: -1
+      # russh locks keys in memory
+      memlock: -1
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
 volumes:
   ssh-host-key:

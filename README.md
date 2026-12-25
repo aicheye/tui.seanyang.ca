@@ -73,10 +73,10 @@ Now `ssh home` connects to your real shell.
 ```bash
 git clone https://github.com/aicheye/tui.seanyang.ca.git
 cd tui.seanyang.ca
-docker compose up -d --build
+docker compose up -d
 ```
 
-This builds the image and starts the container, mapping host port `22` → container port `2222`, so visitors running `ssh tui.seanyang.ca` hit the TUI.
+This pulls the latest release and starts the container (add `--build` to build from source instead), mapping host port `22` → container port `2222`, so visitors running `ssh tui.seanyang.ca` hit the TUI.
 
 ### 3. Verify
 
@@ -89,6 +89,34 @@ ssh tui.seanyang.ca
 # Should open your real shell
 ssh -p 2200 tui.seanyang.ca
 ```
+
+---
+
+## Releases
+
+1. Set `version` in `Cargo.toml` and merge it.
+2. Tag it: `git tag v5.0.0 && git push origin v5.0.0`. This builds the binaries and Docker image, and makes a draft release.
+3. Publish the draft. This deploys it to the server.
+
+To roll back, run the Deploy workflow with an older tag. A tag like `v5.1.0-beta.1` makes a pre-release, which is not deployed.
+
+### Deploy Key Setup
+
+Done once, from a machine that can log in to the server. The key can only run the update command.
+
+```bash
+REPO=aicheye/tui.seanyang.ca
+RUN='cd /opt/tui.seanyang.ca && sudo docker compose pull && sudo docker compose up --detach --wait'
+ssh-keygen -q -t ed25519 -N '' -C tui-deploy -f tui-deploy
+echo "restrict,command=\"$RUN\" $(cat tui-deploy.pub)" |
+  ssh -p 2200 azureuser@tui.seanyang.ca 'cat >> ~/.ssh/authorized_keys'
+gh api --silent -X PUT "repos/$REPO/environments/production"
+gh secret set DEPLOY_KEY --repo "$REPO" --env production < tui-deploy
+ssh-keyscan -p 2200 tui.seanyang.ca | gh secret set DEPLOY_KNOWN_HOSTS --repo "$REPO" --env production
+rm tui-deploy tui-deploy.pub
+```
+
+After the first tag, make the `tui.seanyang.ca` package public in its GitHub settings so the server can pull it.
 
 ---
 
@@ -137,11 +165,6 @@ unzip tui-seanyang-ca.zip
 chmod +x tui-seanyang-ca
 ```
 
-> [!NOTE]
-> Assets are named `tui-seanyang-ca-*` from the first release cut after the
-> rename. Releases published before it carry `tui-seanyang-me-*` — pin a tag
-> older than that and you need the old name.
-
 ### systemd Service
 
 Create `/etc/systemd/system/tui-seanyang-ca.service`:
@@ -154,7 +177,7 @@ After=network.target
 [Service]
 Type=simple
 ExecStart=/usr/local/bin/tui-seanyang-ca
-Environment=SSH_ADDR=0.0.0.0:22
+Environment=SSH_PORT=22
 Environment=SSH_HOST_KEY=/var/lib/tui-seanyang-ca/host_key
 Environment=RUST_LOG=info
 Restart=on-failure

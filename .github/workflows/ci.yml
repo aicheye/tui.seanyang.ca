@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  # Pull requests run these themselves, so pushes only count on main.
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: pipx run pre-commit run --all-files --show-diff-on-failure
+        env:
+          # The test job runs the tests, and clippy covers cargo check.
+          SKIP: cargo-test,cargo-check
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: ghcr.io/aicheye/tui.seanyang.ca:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Start it and wait for the health check
+        run: docker compose up --detach --wait --no-build --pull never
+        env:
+          PORT: 2222
+      - if: failure()
+        run: docker compose logs
