@@ -9,7 +9,9 @@ services:
       - ssh-host-key:/data
     environment:
       # Read from .env next to this file
-      SITE_API_KEY: ${SITE_API_KEY:-}
+      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
+      SPOTIFY_CLIENT_SECRET: ${SPOTIFY_CLIENT_SECRET:-}
+      SPOTIFY_REFRESH_TOKEN: ${SPOTIFY_REFRESH_TOKEN:-}
       RUST_LOG: ${RUST_LOG:-info}
     restart: unless-stopped
     init: true

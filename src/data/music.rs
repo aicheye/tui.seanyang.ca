@@ -1,24 +1,30 @@
-//! The song playing on Spotify, from the website's API: track, cover art and
-//! synced lyrics. One task polls for every session, and only while there are any.
+//! The song playing on Spotify, with cover art, and synced lyrics from LRCLIB.
+//! One task polls for every session, and only while there are any.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, RwLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use image::{Rgba, RgbaImage, imageops};
-use reqwest::header::HeaderValue;
+use reqwest::StatusCode;
+use reqwest::header::RETRY_AFTER;
 use serde::Deserialize;
 use tokio::sync::Notify;
 
-use super::store::{fetch_bytes, read_body};
+use super::store::{client, fetch_bytes, read_body};
 use crate::term::picture::Picture;
 
 const POLL: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_secs(30);
 /// Time given to Spotify to report the next track after a song ends.
 const SONG_END_DELAY: Duration = Duration::from_secs(1);
-/// Most a reported position is advanced for time spent in the API's cache.
-const MAX_RESPONSE_AGE_MS: u64 = 5_000;
+/// Time before its expiry that the access token is replaced.
+const TOKEN_MARGIN: Duration = Duration::from_secs(60);
+const MAX_JSON_BYTES: usize = 4 << 20;
+/// LRCLIB lists several edits of a song. Lyrics are only used from one whose
+/// length is this close to Spotify's, or the lines would be out of sync.
+const MAX_LENGTH_DIFF_S: f64 = 3.0;
 const LYRICS_RETRIES: u32 = 3;
 const LYRICS_RETRY: Duration = Duration::from_secs(5);
 const MAX_ART_BYTES: usize = 4 << 20;
@@ -28,17 +34,58 @@ const RECORD_PX: u32 = 144;
 /// Pictures in one turn of the record.
 pub const RECORD_FRAMES: usize = 30;
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Response {
+/// Reply of `currently-playing`.
+#[derive(Deserialize)]
+struct Playing {
     is_playing: bool,
-    title: String,
-    artist: String,
-    album_art: Option<String>,
-    url: Option<String>,
     progress_ms: Option<u64>,
-    duration_ms: Option<u64>,
-    as_of: Option<u64>,
+    currently_playing_type: String,
+    item: Option<Item>,
+}
+
+/// Reply of `recently-played`.
+#[derive(Deserialize)]
+struct History {
+    items: Vec<HistoryItem>,
+}
+
+#[derive(Deserialize)]
+struct HistoryItem {
+    track: Item,
+}
+
+// Podcast episodes have no artists or album.
+#[derive(Deserialize)]
+struct Item {
+    name: String,
+    duration_ms: u64,
+    #[serde(default)]
+    artists: Vec<Artist>,
+    #[serde(default)]
+    album: Album,
+    #[serde(default)]
+    external_urls: Links,
+}
+
+#[derive(Deserialize)]
+struct Artist {
+    name: String,
+}
+
+#[derive(Default, Deserialize)]
+struct Album {
+    #[serde(default)]
+    images: Vec<AlbumImage>,
+}
+
+#[derive(Deserialize)]
+struct AlbumImage {
+    url: String,
+}
+
+#[derive(Default, Deserialize)]
+struct Links {
+    spotify: Option<String>,
 }
 
 /// Playback position, measured at `at`.
@@ -60,35 +107,27 @@ pub struct Track {
 }
 
 impl Track {
-    fn new(r: Response) -> Self {
-        let clock = match (r.progress_ms, r.duration_ms, r.as_of) {
-            (Some(progress), Some(duration_ms), Some(as_of)) if duration_ms > 0 => {
-                let age = if r.is_playing {
-                    now_ms().saturating_sub(as_of).min(MAX_RESPONSE_AGE_MS)
-                } else {
-                    0
-                };
-                Some(Clock {
-                    position_ms: progress + age,
-                    duration_ms,
-                    at: Instant::now(),
-                })
-            }
-            _ => None,
-        };
-        let url = r.url.unwrap_or_else(|| {
-            query(
-                "/api/spotify",
-                &[("title", &r.title), ("artist", &r.artist)],
-            )
-        });
+    /// `position_ms` is `None` for a track that was played earlier.
+    fn new(item: Item, playing: bool, position_ms: Option<u64>) -> Self {
+        let artists: Vec<_> = item.artists.into_iter().map(|a| a.name).collect();
+        let artist = artists.join(", ");
+        let url = item
+            .external_urls
+            .spotify
+            .unwrap_or_else(|| search_url(&item.name, &artist));
         Self {
-            playing: r.is_playing,
-            title: r.title,
-            artist: r.artist,
+            playing,
+            title: item.name,
+            artist,
             url,
-            art_url: r.album_art,
-            clock,
+            art_url: item.album.images.into_iter().next().map(|i| i.url),
+            clock: position_ms
+                .filter(|_| item.duration_ms > 0)
+                .map(|position_ms| Clock {
+                    position_ms,
+                    duration_ms: item.duration_ms,
+                    at: Instant::now(),
+                }),
         }
     }
 
@@ -108,16 +147,18 @@ impl Track {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Lyric {
     pub time_ms: u64,
     pub text: String,
 }
 
+/// One search result from LRCLIB.
 #[derive(Deserialize)]
-struct LyricsDoc {
-    lines: Vec<Lyric>,
+struct LyricsResult {
+    duration: Option<f64>,
+    #[serde(rename = "syncedLyrics")]
+    synced: Option<String>,
 }
 
 /// Pictures for one album cover.
@@ -166,93 +207,157 @@ impl Drop for Listener {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+/// Link for a track Spotify gives no url for, such as a local file.
+fn search_url(title: &str, artist: &str) -> String {
+    let mut url = reqwest::Url::parse("https://open.spotify.com/search").expect("url is valid");
+    url.path_segments_mut()
+        .expect("https urls have a path")
+        .push(&format!("{title} {artist}"));
+    url.into()
 }
 
-fn query(path: &str, params: &[(&str, &str)]) -> String {
-    static BASE: LazyLock<String> = LazyLock::new(|| {
-        let base = std::env::var("SITE_URL").unwrap_or_else(|_| "https://seanyang.ca".into());
-        base.trim_end_matches('/').to_string()
-    });
-    let url = format!("{}{path}", *BASE);
-    reqwest::Url::parse_with_params(&url, params).map_or(url, String::from)
-}
+/// Spotify returned 429. It must not be called again until this has passed.
+#[derive(Debug)]
+struct RateLimited(Duration);
 
-/// Header that Vercel's firewall rule checks to skip the bot challenge.
-const KEY_HEADER: &str = "x-tui-key";
-
-/// A request to the website's API, with the key when there is one.
-fn site_request(url: &str, key: Option<&HeaderValue>) -> reqwest::RequestBuilder {
-    // Redirects are not followed, so the key never reaches another host.
-    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-        reqwest::Client::builder()
-            .user_agent(concat!(
-                env!("CARGO_PKG_NAME"),
-                "/",
-                env!("CARGO_PKG_VERSION")
-            ))
-            .timeout(Duration::from_secs(10))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .expect("HTTP client options are valid")
-    });
-    let request = CLIENT.get(url);
-    match key {
-        Some(key) => request.header(KEY_HEADER, key.clone()),
-        None => request,
+impl std::fmt::Display for RateLimited {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "rate limited for {:?}", self.0)
     }
 }
 
-/// `SITE_API_KEY`, or `None` when it is unset, empty or not a valid header.
-fn site_key() -> Option<&'static HeaderValue> {
-    static KEY: LazyLock<Option<HeaderValue>> = LazyLock::new(|| {
-        let key = std::env::var("SITE_API_KEY").ok()?;
-        parse_key(&key)
-    });
-    KEY.as_ref()
+impl std::error::Error for RateLimited {}
+
+/// Time to wait after `e` before calling Spotify again.
+fn retry_delay(e: &anyhow::Error) -> Duration {
+    e.downcast_ref::<RateLimited>()
+        .map_or(RETRY, |limit| limit.0.max(RETRY))
 }
 
-fn parse_key(key: &str) -> Option<HeaderValue> {
-    let key = key.trim();
-    if key.is_empty() {
-        return None;
+#[derive(Deserialize)]
+struct Token {
+    access_token: String,
+    expires_in: u64,
+}
+
+struct Spotify {
+    client_id: String,
+    client_secret: String,
+    refresh_token: String,
+    /// Access token and when to replace it.
+    access: Option<(String, Instant)>,
+    /// `recently-played` is not called before this. It has its own rate limit.
+    history_after: Instant,
+}
+
+impl Spotify {
+    /// `None` when any of the credentials is unset or empty.
+    fn from_env() -> Option<Self> {
+        let var = |name| {
+            let value = std::env::var(name).ok()?.trim().to_string();
+            (!value.is_empty()).then_some(value)
+        };
+        Some(Self {
+            client_id: var("SPOTIFY_CLIENT_ID")?,
+            client_secret: var("SPOTIFY_CLIENT_SECRET")?,
+            refresh_token: var("SPOTIFY_REFRESH_TOKEN")?,
+            access: None,
+            history_after: Instant::now(),
+        })
     }
-    match HeaderValue::from_str(key) {
-        Ok(mut value) => {
-            // Keeps the key out of debug output.
-            value.set_sensitive(true);
-            Some(value)
+
+    async fn access_token(&mut self) -> anyhow::Result<String> {
+        if let Some((token, until)) = &self.access
+            && Instant::now() < *until
+        {
+            return Ok(token.clone());
         }
-        Err(_) => {
-            tracing::warn!("SITE_API_KEY has characters a header can't hold, ignoring it");
-            None
+        let res = client()
+            .post("https://accounts.spotify.com/api/token")
+            .basic_auth(&self.client_id, Some(&self.client_secret))
+            .form(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &self.refresh_token),
+            ])
+            .send()
+            .await?;
+        let token: Token = serde_json::from_slice(&read_body(res, MAX_JSON_BYTES).await?)?;
+        let life = Duration::from_secs(token.expires_in).saturating_sub(TOKEN_MARGIN);
+        self.access = Some((token.access_token.clone(), Instant::now() + life));
+        Ok(token.access_token)
+    }
+
+    async fn get(&mut self, endpoint: &str) -> anyhow::Result<reqwest::Response> {
+        let token = self.access_token().await.context("access token")?;
+        let res = client()
+            .get(format!("https://api.spotify.com/v1/me/player/{endpoint}"))
+            .bearer_auth(token)
+            .send()
+            .await?;
+        match res.status() {
+            StatusCode::TOO_MANY_REQUESTS => {
+                let wait = res.headers().get(RETRY_AFTER);
+                let wait = wait.and_then(|v| v.to_str().ok()?.parse().ok());
+                Err(RateLimited(wait.map_or(RETRY, Duration::from_secs)).into())
+            }
+            StatusCode::UNAUTHORIZED => {
+                self.access = None;
+                anyhow::bail!("Spotify rejected the access token")
+            }
+            _ => Ok(res),
         }
+    }
+
+    /// The current track, or `None` when no song is playing or paused.
+    async fn playing(&mut self) -> anyhow::Result<Option<Track>> {
+        let res = self.get("currently-playing").await?;
+        // No device is active.
+        if res.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        let reply: Playing = serde_json::from_slice(&read_body(res, MAX_JSON_BYTES).await?)?;
+        Ok(reply
+            .item
+            .filter(|_| reply.currently_playing_type == "track")
+            .map(|item| Track::new(item, reply.is_playing, reply.progress_ms)))
+    }
+
+    /// The track played last, for when nothing has been seen playing yet.
+    async fn last_played(&mut self) -> anyhow::Result<Option<Track>> {
+        if Instant::now() < self.history_after {
+            return Ok(None);
+        }
+        self.history_after = Instant::now() + RETRY;
+        let res = self.get("recently-played?limit=1").await?;
+        let reply: History = serde_json::from_slice(&read_body(res, MAX_JSON_BYTES).await?)?;
+        let item = reply.items.into_iter().next();
+        Ok(item.map(|i| Track::new(i.track, false, None)))
     }
 }
 
 /// Poll until the process exits.
 pub async fn run() {
-    let mut bust = false;
+    let Some(mut spotify) = Spotify::from_env() else {
+        tracing::warn!("SPOTIFY_* variables are not all set, so the music card is hidden");
+        return;
+    };
     let mut failing = false;
     loop {
         if LISTENERS.load(Ordering::Relaxed) == 0 {
             WAKE.notified().await;
             continue;
         }
-        if let Err(e) = poll(bust).await {
-            // A 403 means the site's bot protection is blocking this server.
+        if let Err(e) = poll(&mut spotify).await {
+            let delay = retry_delay(&e);
             if !failing {
-                tracing::warn!("now playing unavailable, retrying every {RETRY:?}: {e:#}");
+                tracing::warn!("now playing unavailable, retrying in {delay:?}: {e:#}");
             }
-            (failing, bust) = (true, false);
-            tokio::time::sleep(RETRY).await;
+            failing = true;
+            tokio::time::sleep(delay).await;
             continue;
         }
         failing = false;
-        // Fetch right after the song ends, skipping the CDN's cached reply.
+        // Fetch right after the song ends.
         let left = current()
             .track
             .as_ref()
@@ -261,24 +366,31 @@ pub async fn run() {
             .map(|(pos, len)| Duration::from_millis(len - pos))
             .filter(|left| !left.is_zero())
             .map(|left| left + SONG_END_DELAY);
-        bust = left.is_some_and(|left| left < POLL);
         tokio::time::sleep(left.unwrap_or(POLL).min(POLL)).await;
     }
 }
 
-async fn poll(bust: bool) -> anyhow::Result<()> {
-    let now = now_ms().to_string();
-    let params: &[(&str, &str)] = if bust { &[("t", &now)] } else { &[] };
-    let url = query("/api/spotify/now-playing", params);
-    let bytes = read_body(site_request(&url, site_key()).send().await?, 1 << 16).await?;
-    let response: Response = serde_json::from_slice(&bytes)?;
-    if response.title.is_empty() {
-        change(|m| *m = Music::default());
-        return Ok(());
-    }
-    let track = Track::new(response);
-
+async fn poll(spotify: &mut Spotify) -> anyhow::Result<()> {
     let old = current();
+    let track = match (spotify.playing().await?, &old.track) {
+        (Some(track), _) => track,
+        // Playback stopped, so the last track stays, without a position.
+        (None, Some(last)) => Track {
+            playing: false,
+            clock: None,
+            ..last.clone()
+        },
+        (None, None) => match spotify.last_played().await {
+            Ok(Some(track)) => track,
+            Ok(None) => return Ok(()),
+            Err(e) => {
+                spotify.history_after = Instant::now() + retry_delay(&e);
+                tracing::warn!("last played track unavailable: {e:#}");
+                return Ok(());
+            }
+        },
+    };
+
     let new_song = !old.track.as_ref().is_some_and(|t| t.same_song(&track));
     let had_clock = old.track.as_ref().is_some_and(|t| t.clock.is_some());
     let new_art = old.track.as_ref().map(|t| &t.art_url) != Some(&track.art_url);
@@ -303,33 +415,69 @@ async fn poll(bust: bool) -> anyhow::Result<()> {
 }
 
 async fn load_lyrics(track: Track) {
-    let Some((_, duration)) = track.position() else {
+    let Some((_, duration_ms)) = track.position() else {
         return;
     };
-    let url = query(
-        "/api/spotify/lyrics",
-        &[
-            ("title", &track.title),
-            ("artist", &track.artist),
-            ("durationMs", &duration.to_string()),
-        ],
-    );
     for attempt in 0..=LYRICS_RETRIES {
         if attempt > 0 {
             tokio::time::sleep(LYRICS_RETRY).await;
         }
-        let lines = match site_request(&url, site_key()).send().await {
-            Ok(res) if res.status().is_server_error() => continue,
-            Ok(res) => res.json::<LyricsDoc>().await.map(|d| d.lines),
-            Err(_) => continue,
-        };
-        change(|m| {
-            if m.track.as_ref().is_some_and(|t| t.same_song(&track)) {
-                m.lyrics = Arc::new(lines.unwrap_or_default());
+        match fetch_lyrics(&track, duration_ms).await {
+            Ok(lines) => {
+                change(|m| {
+                    if m.track.as_ref().is_some_and(|t| t.same_song(&track)) {
+                        m.lyrics = Arc::new(lines);
+                    }
+                });
+                return;
             }
-        });
-        return;
+            Err(e) => tracing::debug!("lyrics failed: {e:#}"),
+        }
     }
+}
+
+async fn fetch_lyrics(track: &Track, duration_ms: u64) -> anyhow::Result<Vec<Lyric>> {
+    // LRCLIB finds nothing for several artists joined together.
+    let artist = track.artist.split(", ").next().unwrap_or_default();
+    let res = client()
+        .get("https://lrclib.net/api/search")
+        .query(&[
+            ("track_name", track.title.as_str()),
+            ("artist_name", artist),
+        ])
+        .send()
+        .await?;
+    let results = serde_json::from_slice(&read_body(res, MAX_JSON_BYTES).await?)?;
+    Ok(pick_lyrics(results, duration_ms as f64 / 1000.0))
+}
+
+/// Lines of the result closest in length to the track.
+fn pick_lyrics(results: Vec<LyricsResult>, length_s: f64) -> Vec<Lyric> {
+    results
+        .into_iter()
+        .filter_map(|r| Some(((r.duration? - length_s).abs(), r.synced?)))
+        .filter(|(diff, _)| *diff <= MAX_LENGTH_DIFF_S)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, lrc)| parse_lrc(&lrc))
+        .unwrap_or_default()
+}
+
+/// Lines like `[mm:ss.xx] text`. Tags like `[ar:name]` are skipped.
+fn parse_lrc(lrc: &str) -> Vec<Lyric> {
+    let mut lines: Vec<_> = lrc
+        .lines()
+        .filter_map(|row| {
+            let (time, text) = row.trim().strip_prefix('[')?.split_once(']')?;
+            let (min, sec) = time.split_once(':')?;
+            let seconds = min.parse::<u32>().ok()? as f64 * 60.0 + sec.parse::<f64>().ok()?;
+            Some(Lyric {
+                time_ms: (seconds * 1000.0).round() as u64,
+                text: text.trim().to_string(),
+            })
+        })
+        .collect();
+    lines.sort_by_key(|l| l.time_ms);
+    lines
 }
 
 async fn load_art(url: String) {
@@ -516,17 +664,13 @@ fn right_half_rotated(record: &RgbaImage, angle: f32) -> RgbaImage {
 mod tests {
     use super::*;
 
+    fn item(json: &str) -> Item {
+        serde_json::from_str(json).unwrap()
+    }
+
     fn track(progress: u64, playing: bool) -> Track {
-        Track::new(Response {
-            is_playing: playing,
-            title: "a & b".into(),
-            artist: "c".into(),
-            album_art: None,
-            url: None,
-            progress_ms: Some(progress),
-            duration_ms: Some(1000),
-            as_of: Some(now_ms()),
-        })
+        let item = item(r#"{"name": "a & b", "duration_ms": 1000, "artists": [{"name": "c"}]}"#);
+        Track::new(item, playing, Some(progress))
     }
 
     #[test]
@@ -536,20 +680,50 @@ mod tests {
     }
 
     #[test]
-    fn key_is_sent_only_when_set() {
-        let header = |key: &str| {
-            let request = site_request("https://seanyang.ca/x", parse_key(key).as_ref());
-            request.build().unwrap().headers().get(KEY_HEADER).cloned()
-        };
-        assert_eq!(header("abc\n").unwrap(), "abc");
-        assert_eq!(header("  "), None);
-        assert_eq!(header("a\nb"), None);
+    fn track_is_read_from_a_spotify_item() {
+        let t = Track::new(
+            item(
+                r#"{"name": "t", "duration_ms": 9, "artists": [{"name": "a"}, {"name": "b"}],
+                "album": {"images": [{"url": "big"}, {"url": "small"}]},
+                "external_urls": {"spotify": "link"}}"#,
+            ),
+            false,
+            None,
+        );
+        assert_eq!((t.artist.as_str(), t.url.as_str()), ("a, b", "link"));
+        assert_eq!(t.art_url.as_deref(), Some("big"));
+        assert_eq!(t.position(), None);
     }
 
     #[test]
-    fn missing_track_url_links_to_the_site() {
+    fn missing_track_url_links_to_a_search() {
         let url = track(0, false).url;
-        assert!(url.ends_with("/api/spotify?title=a+%26+b&artist=c"));
+        assert_eq!(url, "https://open.spotify.com/search/a%20&%20b%20c");
+    }
+
+    #[test]
+    fn long_rate_limits_are_waited_out() {
+        let limited = |s| anyhow::Error::from(RateLimited(Duration::from_secs(s)));
+        assert_eq!(retry_delay(&limited(13161)), Duration::from_secs(13161));
+        assert_eq!(retry_delay(&limited(1)), RETRY);
+        assert_eq!(retry_delay(&anyhow::anyhow!("other")), RETRY);
+    }
+
+    #[test]
+    fn lyrics_come_from_the_closest_length() {
+        let results = r#"[
+            {"duration": 100.0, "syncedLyrics": null},
+            {"duration": 102.0, "syncedLyrics": "[00:01.00] far"},
+            {"duration": 101.0, "syncedLyrics": "[ar:x]\n[01:02.50] two\n[00:01.00]one"},
+            {"duration": 200.0, "syncedLyrics": "[00:01.00] other edit"}
+        ]"#;
+        let pick = |length| pick_lyrics(serde_json::from_str(results).unwrap(), length);
+        let line = |time_ms, text: &str| Lyric {
+            time_ms,
+            text: text.into(),
+        };
+        assert_eq!(pick(100.0), [line(1000, "one"), line(62500, "two")]);
+        assert_eq!(pick(150.0), []);
     }
 
     #[test]
