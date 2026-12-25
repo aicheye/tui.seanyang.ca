@@ -55,6 +55,7 @@ jobs:
         with:
           merge-multiple: true
       - run: |
+          mkdir -p dist/out/amd64 dist/out/arm64
           unzip tui-seanyang-ca-linux-x64.zip -d dist/out/amd64
           unzip tui-seanyang-ca-linux-arm64.zip -d dist/out/arm64
           echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
